@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notetaker</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✎</span>
+      <div>
+        <h1>Notetaker</h1>
+        <p class="sub">Sends a bot to your Google Meet and Teams calls, then writes the minutes.</p>
+      </div>
+    </div>
+    <div class="health" id="health" aria-live="polite"></div>
+    <button class="ghost" id="settingsBtn" aria-haspopup="dialog">Settings</button>
+  </header>
+
+  <main>
+    <section class="card add" aria-labelledby="addTitle">
+      <h2 id="addTitle">Add a meeting</h2>
+      <form id="addForm" autocomplete="off">
+        <label class="field wide">
+          <span>Meeting link</span>
+          <input id="url" type="url" required placeholder="https://meet.google.com/abc-defg-hij  or a Teams link">
+        </label>
+        <label class="field">
+          <span>Title <em>(optional)</em></span>
+          <input id="title" type="text" maxlength="200" placeholder="e.g. Weekly client sync">
+        </label>
+        <label class="field">
+          <span>Starts at <em>(leave empty to join now)</em></span>
+          <input id="startAt" type="datetime-local">
+        </label>
+        <label class="switch-row">
+          <input id="sendBot" type="checkbox" role="switch" checked>
+          <span class="switch" aria-hidden="true"></span>
+          <span>Send the notetaker</span>
+        </label>
+        <button type="submit" class="primary" id="addBtn">Add meeting</button>
+        <p class="form-msg" id="formMsg" role="status"></p>
+      </form>
+    </section>
+
+    <section aria-labelledby="nowTitle" id="nowSection" hidden>
+      <h2 id="nowTitle">Happening now</h2>
+      <ul class="list" id="nowList"></ul>
+    </section>
+    <section aria-labelledby="upTitle">
+      <h2 id="upTitle">Upcoming</h2>
+      <ul class="list" id="upList"></ul>
+      <p class="empty" id="upEmpty">No upcoming meetings. Paste a link above to add one.</p>
+    </section>
+    <section aria-labelledby="pastTitle">
+      <h2 id="pastTitle">Past meetings</h2>
+      <ul class="list" id="pastList"></ul>
+      <p class="empty" id="pastEmpty">Your notes will appear here after your first meeting.</p>
+    </section>
+  </main>
+
+  <dialog id="detail" aria-labelledby="dTitle">
+    <div class="dlg-head">
+      <div>
+        <h2 id="dTitle"></h2>
+        <p class="meta" id="dMeta"></p>
+      </div>
+      <button class="ghost" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="error" id="dError" hidden></div>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabMinutes" aria-selected="true">Minutes</button>
+      <button role="tab" id="tabTranscript" aria-selected="false">Transcript</button>
+      <button role="tab" id="tabScreen" aria-selected="false">What the bot saw</button>
+    </div>
+    <div class="dlg-body" id="dBody"></div>
+    <div class="dlg-actions" id="dActions"></div>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="sTitle">
+    <div class="dlg-head">
+      <h2 id="sTitle">Settings</h2>
+      <button class="ghost" data-close aria-label="Close">✕</button>
+    </div>
+    <form id="settingsForm">
+      <label class="field">
+        <span>Notetaker's name in meetings</span>
+        <input id="botName" type="text" maxlength="60" required>
+        <small>This is what other people see, e.g. “Nisheeth’s Notetaker”.</small>
+      </label>
+      <label class="switch-row">
+        <input id="defaultOn" type="checkbox" role="switch">
+        <span class="switch" aria-hidden="true"></span>
+        <span>New meetings: send the notetaker by default</span>
+      </label>
+      <div class="info" id="sysInfo"></div>
+      <div class="dlg-actions"><button class="primary" type="submit">Save</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

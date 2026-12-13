@@ -1,0 +1,9 @@
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+httpx==0.28.1
+requests==2.32.3
+playwright==1.55.0
+faster-whisper==1.2.1
+ctranslate2==4.9.3
+# faster-whisper needs an older PyAV (newer ones removed an option it uses)
+av==15.1.0
