@@ -35,7 +35,8 @@ ATTENDEES: [names mentioned, or "Not identified"]
 (a short, professional email to attendees summarising decisions and action items, ready to paste into Outlook or Gmail)"""
 
 RULES = """Rules: Use only what is in the transcript. Do not invent numbers, names or dates.
-The transcript has no speaker names, so only name an owner when the transcript makes it clear who will do it.
+Lines may start with the speaker's name ("Name: words"). Use those names for attendees and owners,
+but only name an owner when the transcript makes it clear who will do it.
 Keep it concise. Use British/Indian English spelling. Reply in Markdown."""
 
 # Same prompt the user can paste into Microsoft Copilot with a transcript.
@@ -105,7 +106,8 @@ async def _chat(prompt: str) -> str:
 
 
 async def write_minutes(transcript: str, title: str, date: str,
-                        progress: Callable[[str], None] = lambda _m: None) -> str:
+                        progress: Callable[[str], None] = lambda _m: None,
+                        speakers: list[str] | None = None) -> str:
     status = await ollama_status()
     if not status["running"]:
         raise MinutesError("The Ollama app isn't running on this computer, so minutes weren't written. "
@@ -115,6 +117,8 @@ async def write_minutes(transcript: str, title: str, date: str,
 
     words = transcript.split()
     header = f"Meeting title: {title}\nMeeting date: {date}\n"
+    if speakers:
+        header += f"People who spoke: {', '.join(speakers)}\n"
 
     if len(words) > CHUNK_WORDS + 500:
         # Long call: take notes part by part, then write the minutes from the notes.

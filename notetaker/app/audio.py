@@ -26,6 +26,11 @@ class VirtualSink:
         self.module_id: str | None = None
 
     async def create(self) -> None:
+        try:
+            await _run("pactl", "info")
+        except RuntimeError:
+            # The sound system isn't running (it can stop after sleep/restart): start it again.
+            await _run("/usr/local/bin/start-audio.sh")
         self.module_id = await _run(
             "pactl", "load-module", "module-null-sink",
             f"sink_name={self.name}", f"sink_properties=device.description={self.name}",
@@ -51,6 +56,7 @@ class Recorder:
         self._silent_since: float | None = None
         self._reader: asyncio.Task | None = None
         self.started_at: float | None = None
+        self.started_epoch: float = 0.0  # wall-clock start, to line captions up with the audio
 
     async def start(self) -> None:
         self.out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +72,7 @@ class Recorder:
             stderr=asyncio.subprocess.PIPE,
         )
         self.started_at = time.monotonic()
+        self.started_epoch = time.time()
         self._silent_since = None  # ffmpeg tells us when a silence starts (after 5s of it)
         self._reader = asyncio.create_task(self._read_stderr())
 

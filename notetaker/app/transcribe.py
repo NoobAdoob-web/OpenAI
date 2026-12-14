@@ -28,13 +28,11 @@ def _get_model():
         return _model
 
 
-def _stamp(seconds: float) -> str:
-    s = int(seconds)
-    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+Segment = tuple[float, float, str]  # (start seconds, end seconds, text)
 
 
-def transcribe(audio_path: Path, progress: Callable[[str], None] = lambda _m: None) -> str:
-    """Returns the transcript as lines of '[hh:mm:ss] text'. Blocking; run it in a thread."""
+def transcribe(audio_path: Path, progress: Callable[[str], None] = lambda _m: None) -> list[Segment]:
+    """Returns the spoken text with timings. Blocking; run it in a thread."""
     progress("Preparing the speech model (the first time, this downloads ~500 MB)…")
     model = _get_model()
     language = None if config.WHISPER_LANGUAGE in ("", "auto") else config.WHISPER_LANGUAGE
@@ -47,14 +45,14 @@ def transcribe(audio_path: Path, progress: Callable[[str], None] = lambda _m: No
         condition_on_previous_text=False,
     )
     total = max(info.duration or 1.0, 1.0)
-    lines: list[str] = []
+    out: list[Segment] = []
     last_pct = -1
     for seg in segments:
         text = seg.text.strip()
         if text:
-            lines.append(f"[{_stamp(seg.start)}] {text}")
+            out.append((float(seg.start), float(seg.end), text))
         pct = int(min(seg.end / total, 1.0) * 100)
         if pct >= last_pct + 5:
             last_pct = pct
             progress(f"Transcribing… {pct}%")
-    return "\n".join(lines)
+    return out

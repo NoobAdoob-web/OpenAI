@@ -29,11 +29,26 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sessions (
+    token      TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    device     TEXT
+);
 """
+
+# Columns added after the first version: (name, definition)
+MIGRATIONS = [
+    ("speakers", "TEXT"),       # JSON list of names heard in the meeting
+    ("source", "TEXT"),         # 'web' or 'telegram'
+]
 
 DEFAULT_SETTINGS = {
     "bot_name": "Notetaker",
     "default_on": "1",
+    "telegram_token": "",
+    "telegram_chats": "[]",       # JSON list of {"id": ..., "name": ...}
+    "telegram_pair_code": "",
+    "telegram_send_minutes": "0",
 }
 
 # Statuses where a bot is (or was about to be) inside a call.
@@ -57,6 +72,10 @@ _conn = _connect()
 def init() -> None:
     with _lock:
         _conn.executescript(SCHEMA)
+        existing = {r[1] for r in _conn.execute("PRAGMA table_info(meetings)").fetchall()}
+        for name, definition in MIGRATIONS:
+            if name not in existing:
+                _conn.execute(f"ALTER TABLE meetings ADD COLUMN {name} {definition}")
         for k, v in DEFAULT_SETTINGS.items():
             _conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
         # Anything that was mid-way when the app stopped can't be resumed.
@@ -70,6 +89,9 @@ def init() -> None:
             "error='Processing was interrupted. Use \"Transcribe again\" or \"Write minutes again\".' "
             "WHERE status IN ('transcribing', 'writing_minutes')"
         )
+        if config.RESET_PIN:
+            _conn.execute("DELETE FROM settings WHERE key IN ('pin_hash', 'pin_salt')")
+            _conn.execute("DELETE FROM sessions")
         _conn.commit()
 
 

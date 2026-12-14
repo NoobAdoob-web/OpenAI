@@ -16,8 +16,55 @@ ENDED = rx(r"the meeting has ended|you.ve been removed from this meeting|you lef
            r"your call ended|call ended|the meeting ended|thanks for joining")
 
 
+TEAMS_CAPTION_JS = """() => {
+  const texts = document.querySelectorAll('[data-tid="closed-caption-text"]');
+  const wrapper = document.querySelector('[data-tid="closed-caption-v2-window-wrapper"], [data-tid="closed-captions-renderer"]');
+  if (!texts.length) return wrapper ? [] : null;
+  const out = [];
+  for (const el of texts) {
+    let node = el, author = null;
+    for (let i = 0; i < 6 && node && !author; i++) {
+      node = node.parentElement;
+      author = node && node.querySelector('[data-tid="author"]');
+    }
+    const speaker = author ? author.innerText.trim() : '';
+    const text = (el.innerText || '').trim();
+    if (speaker && text) out.push({speaker, text});
+  }
+  return out;
+}"""
+
+
 class TeamsBot(BaseBot):
     platform = "teams"
+    CAPTION_JS = TEAMS_CAPTION_JS
+
+    async def enable_captions(self) -> bool:
+        p = self.page
+        if await self.read_captions() is not None:
+            return True
+        more = [p.locator('#callingButtons-showMoreBtn, [data-tid="more-button"]'),
+                p.get_by_role("button", name=rx(r"^more( actions| options)?$"))]
+        captions_item = [p.get_by_role("menuitem", name=rx(r"(turn on|show) live captions|^live captions|^captions")),
+                         p.get_by_role("menuitemcheckbox", name=rx(r"live captions|^captions"))]
+        language_item = [p.get_by_role("menuitem", name=rx(r"language and speech"))]
+        try:
+            await p.mouse.move(640, 650)
+            if not await self.click_if_visible(more):
+                return False
+            await p.wait_for_timeout(800)
+            if not await self.click_if_visible(captions_item):
+                if await self.click_if_visible(language_item):
+                    await p.wait_for_timeout(800)
+                    await self.click_if_visible(captions_item)
+            await p.keyboard.press("Escape")
+        except Exception:  # noqa: BLE001
+            pass
+        for _ in range(5):
+            await p.wait_for_timeout(1000)
+            if await self.read_captions() is not None:
+                return True
+        return False
 
     def _leave_button(self):
         p = self.page

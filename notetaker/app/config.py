@@ -31,6 +31,9 @@ LEAVE_AFTER_SILENCE_MINUTES = max(1, _int("LEAVE_AFTER_SILENCE_MINUTES", 10))
 LOBBY_TIMEOUT_MINUTES = max(1, _int("LOBBY_TIMEOUT_MINUTES", 15))
 MAX_MEETING_HOURS = max(1, _int("MAX_MEETING_HOURS", 3))
 
+# Set RESET_PIN=yes in .env (then restart) if you forget your PIN; remove it again afterwards.
+RESET_PIN = _bool("RESET_PIN", False)
+
 # The bot joins this many seconds before the scheduled start time.
 JOIN_EARLY_SECONDS = 60
 # Scheduled meetings older than this are not joined any more (e.g. the laptop was off).

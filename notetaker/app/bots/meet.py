@@ -15,8 +15,51 @@ ENDED = rx(r"you left the meeting|you.ve been removed from the meeting|the call 
 SIGN_IN_NEEDED = rx(r"sign in to join|to join this call, sign in|you need to sign in")
 
 
+MEET_CAPTION_JS = """() => {
+  const region = document.querySelector('div[role="region"][aria-label*="aption" i]');
+  if (!region) return null;
+  const out = [];
+  // Each caption block = avatar picture + speaker name, followed by the words.
+  for (const img of region.querySelectorAll('img')) {
+    const head = img.parentElement;
+    const block = head && head.parentElement;
+    if (!block || block === region || !region.contains(block)) continue;
+    const name = ((head.innerText || '').trim().split('\\n')[0] || img.alt || '').trim();
+    let text = (block.innerText || '').trim();
+    if (name && text.startsWith(name)) text = text.slice(name.length).trim();
+    if (name && text) out.push({speaker: name, text: text.replace(/\\s+/g, ' ')});
+  }
+  if (!out.length) {
+    // Fallback: blocks whose first line is the name and the rest is the text.
+    for (const block of region.querySelectorAll(':scope > div > div, :scope > div')) {
+      const lines = (block.innerText || '').trim().split('\\n').map(l => l.trim()).filter(Boolean);
+      if (lines.length >= 2 && lines[0].length <= 60) out.push({speaker: lines[0], text: lines.slice(1).join(' ')});
+    }
+  }
+  return out;
+}"""
+
+
 class MeetBot(BaseBot):
     platform = "meet"
+    CAPTION_JS = MEET_CAPTION_JS
+
+    async def enable_captions(self) -> bool:
+        p = self.page
+        if await self.read_captions() is not None:
+            return True
+        await p.mouse.move(640, 650)  # show the toolbar
+        if not await self.click_if_visible([p.get_by_role("button", name=rx(r"turn on captions"))]):
+            try:  # keyboard shortcut "c"
+                await p.evaluate("document.activeElement && document.activeElement.blur()")
+                await p.keyboard.press("c")
+            except Exception:  # noqa: BLE001
+                pass
+        for _ in range(5):
+            await p.wait_for_timeout(1000)
+            if await self.read_captions() is not None:
+                return True
+        return False
 
     def _leave_button(self):
         return self.page.get_by_role("button", name=rx(r"^leave call"))

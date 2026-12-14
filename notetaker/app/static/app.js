@@ -18,6 +18,7 @@ let lastDetail = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (res.status === 401 && !path.startsWith("/api/auth/")) { location.href = "/login"; throw new Error("Please sign in."); }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : msg; } catch {}
@@ -199,7 +200,10 @@ async function loadDetail(id) {
   lastDetail = m;
   $("#dTitle").textContent = m.title;
   const [label] = STATUS[m.status] || [m.status];
-  $("#dMeta").textContent = [m.platform === "meet" ? "Google Meet" : "Teams", fmtTime(m.joined_at || m.start_at || m.created_at), fmtDur(m.duration_sec), label].filter(Boolean).join(" · ");
+  let people = [];
+  try { people = JSON.parse(m.speakers || "[]"); } catch {}
+  $("#dMeta").textContent = [m.platform === "meet" ? "Google Meet" : "Teams", fmtTime(m.joined_at || m.start_at || m.created_at), fmtDur(m.duration_sec), label].filter(Boolean).join(" · ")
+    + (people.length ? `\nPeople who spoke: ${people.join(", ")}` : "");
   $("#dError").hidden = !m.error; $("#dError").textContent = m.error || "";
   renderTab();
   const a = [];
@@ -216,6 +220,13 @@ async function loadDetail(id) {
   $("#rewrite")?.addEventListener("click", async () => { try { await api(`/api/meetings/${m.id}/rewrite-minutes`, { method: "POST" }); toast("Writing minutes again…"); loadDetail(m.id); } catch (err) { toast(err.message); } });
   $("#retrans")?.addEventListener("click", async () => { try { await api(`/api/meetings/${m.id}/retranscribe`, { method: "POST" }); toast("Transcribing again…"); loadDetail(m.id); } catch (err) { toast(err.message); } });
 }
+function transcriptHtml(text) {
+  return text.split("\n").map((line) => {
+    const m = line.match(/^\[(\d\d:\d\d:\d\d)\]\s*(?:([^:]{1,80}):\s)?(.*)$/);
+    if (!m) return `<p class="tline">${esc(line)}</p>`;
+    return `<p class="tline"><span class="ts">${m[1]}</span> ${m[2] ? `<span class="speaker">${esc(m[2])}:</span> ` : ""}${esc(m[3])}</p>`;
+  }).join("");
+}
 function renderTab() {
   const m = lastDetail; if (!m) return;
   for (const [id, name] of [["#tabMinutes", "minutes"], ["#tabTranscript", "transcript"], ["#tabScreen", "screen"]]) $(id).setAttribute("aria-selected", String(tab === name));
@@ -225,7 +236,7 @@ function renderTab() {
     body.innerHTML = m.minutes ? `<div class="md">${md(m.minutes)}</div>`
       : `<p class="empty">${busy ? esc(m.status_detail || "Working on it…") : m.transcript ? "No minutes yet. Check the message above, then click “Write minutes again”." : "No minutes for this meeting."}</p>`;
   } else if (tab === "transcript") {
-    body.innerHTML = m.transcript ? `<pre class="transcript">${esc(m.transcript)}</pre>` : `<p class="empty">${busy ? esc(m.status_detail || "Working on it…") : "No transcript."}</p>`;
+    body.innerHTML = m.transcript ? `<div class="transcript">${transcriptHtml(m.transcript)}</div>` : `<p class="empty">${busy ? esc(m.status_detail || "Working on it…") : "No transcript."}</p>`;
   } else {
     body.innerHTML = m.has_screenshot ? `<p class="m">The last thing the notetaker's browser showed. Useful when it couldn't join.</p><img class="shot" alt="Screenshot of the notetaker's browser" src="/api/meetings/${m.id}/screenshot?t=${Date.now()}">`
       : `<p class="empty">No screenshot yet.</p>`;
@@ -252,15 +263,79 @@ $("#settingsBtn").addEventListener("click", async () => {
     Minutes AI: <strong>${esc(o.model || "")}</strong> — ${o.running ? (o.model_ready ? "ready" : "downloads automatically after your first meeting") : "the Ollama app isn't running"}<br>
     Free space for recordings: <strong>${esc(s.data_dir_free_gb)} GB</strong><br>
     Other options (language, storage folder, model sizes) are in the <code>.env</code> file.`;
+  loadTelegram();
   $("#settings").showModal();
 });
 $("#settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await api("/api/settings", { method: "PUT", body: JSON.stringify({ bot_name: $("#botName").value, default_on: $("#defaultOn").checked }) });
-    $("#settings").close(); toast("Settings saved."); refreshHealth();
+    toast("Settings saved."); refreshHealth();
   } catch (err) { toast(err.message); }
 });
+$("#pinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/auth/change-pin", { method: "POST", body: JSON.stringify({ current: $("#pinCurrent").value, new: $("#pinNew").value }) });
+    $("#pinCurrent").value = ""; $("#pinNew").value = "";
+    toast("PIN changed. Other devices will need the new PIN.");
+  } catch (err) { toast(err.message); }
+});
+$("#logoutBtn").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login";
+});
+
+let tgTimer = null;
+async function loadTelegram() {
+  clearTimeout(tgTimer);
+  let t;
+  try { t = await api("/api/telegram"); } catch { return; }
+  const box = $("#tgBody");
+  if (!t.configured) {
+    box.innerHTML = `<p class="m">Send meeting links to your notetaker from your phone, and get told when notes are ready.</p>
+      <ol>
+        <li>In Telegram, search for <strong>@BotFather</strong> (with the blue tick) and open it.</li>
+        <li>Send <code>/newbot</code>, then choose a name and a username ending in “bot”.</li>
+        <li>BotFather replies with a <strong>token</strong> (looks like <code>123456789:AAH…</code>). Copy it.</li>
+        <li>Paste it below and click <strong>Connect</strong>.</li>
+      </ol>
+      <form id="tgTokenForm" class="row">
+        <input id="tgToken" type="password" placeholder="Paste the bot token here" aria-label="Telegram bot token" autocomplete="off" required style="flex:1 1 240px">
+        <button class="primary" type="submit">Connect</button>
+      </form>`;
+    $("#tgTokenForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await api("/api/telegram", { method: "PUT", body: JSON.stringify({ token: $("#tgToken").value }) }); toast("Telegram bot connected."); loadTelegram(); }
+      catch (err) { toast(err.message); }
+    });
+    return;
+  }
+  const state = t.state === "ok" ? `<span class="ok-text">Working</span>`
+    : t.state === "bad_token" ? `<span class="bad-text">Token not accepted</span>`
+    : t.state === "error" ? `<span class="bad-text">Problem: ${esc(t.error)}</span>` : "Starting…";
+  const chatsHtml = t.chats.length
+    ? `<ul class="chatlist">${t.chats.map((c) => `<li><span>📱 ${esc(c.name)}</span><button class="danger small" data-tgrm="${c.id}">Remove</button></li>`).join("")}</ul>`
+    : `<p class="m">No phone connected yet.</p>`;
+  box.innerHTML = `<p>Bot: <strong>@${esc(t.bot_username)}</strong> · ${state}</p>
+    ${chatsHtml}
+    <div class="info">
+      <strong>${t.chats.length ? "Connect another phone or chat" : "Connect your phone"}:</strong> open <strong>@${esc(t.bot_username)}</strong> in Telegram, tap <em>Start</em>, then send this code:
+      <div class="code">${esc(t.pair_code.slice(0, 3))} ${esc(t.pair_code.slice(3))}</div>
+      <button class="ghost small" id="tgNewCode" type="button">New code</button>
+    </div>
+    <label class="switch-row">
+      <input id="tgSendMin" type="checkbox" role="switch" ${t.send_minutes ? "checked" : ""}>
+      <span class="switch" aria-hidden="true"></span>
+      <span>Send the full minutes and transcript to Telegram</span>
+    </label>
+    <p class="m">When this is off, Telegram only says “notes are ready”, and the notes themselves never leave your laptop. Turn it on only if you're comfortable with meeting content passing through Telegram.</p>
+    <div class="row"><button class="danger small" id="tgDisconnect" type="button">Disconnect Telegram</button></div>`;
+  $("#tgNewCode").onclick = async () => { await api("/api/telegram/new-code", { method: "POST" }); loadTelegram(); };
+  $("#tgSendMin").onchange = async (e) => { await api("/api/telegram", { method: "PUT", body: JSON.stringify({ send_minutes: e.target.checked }) }); toast(e.target.checked ? "Minutes will be sent to Telegram." : "Only “notes ready” messages will be sent."); };
+  $("#tgDisconnect").onclick = async () => { if (confirm("Disconnect the Telegram bot?")) { await api("/api/telegram", { method: "DELETE" }); loadTelegram(); } };
+  box.querySelectorAll("[data-tgrm]").forEach((b) => b.onclick = async () => { await api(`/api/telegram/chats/${b.dataset.tgrm}`, { method: "DELETE" }); loadTelegram(); });
+  if ($("#settings").open || !t.chats.length) tgTimer = setTimeout(() => $("#settings").open && loadTelegram(), 4000);
+}
 
 (async function init() {
   try {

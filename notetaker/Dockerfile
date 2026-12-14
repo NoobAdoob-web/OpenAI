@@ -27,9 +27,9 @@ RUN mkdir -p /opt/notetaker/media \
  && ffmpeg -loglevel error -f lavfi -i anullsrc=r=48000:cl=mono -t 10 /opt/notetaker/media/silence.wav \
  && ffmpeg -loglevel error -f lavfi -i color=c=0x1f2937:s=640x360:r=5 -t 2 -pix_fmt yuv420p /opt/notetaker/media/blank.y4m
 
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/entrypoint.sh docker/start-audio.sh /usr/local/bin/
 COPY app ./app
-RUN chmod +x /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/start-audio.sh
 
 VOLUME ["/data"]
 EXPOSE 8080

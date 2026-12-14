@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2f5bea">
+  <title>Notetaker · Sign in</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="apple-touch-icon" href="/static/icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-body">
+  <main class="login card">
+    <img src="/static/icon.svg" alt="" width="56" height="56">
+    <h1>Notetaker</h1>
+    <p class="sub" id="intro">Loading…</p>
+    <form id="pinForm" hidden>
+      <label class="field">
+        <span id="pinLabel">PIN</span>
+        <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password" minlength="6" maxlength="12" required>
+      </label>
+      <label class="field" id="pin2Row" hidden>
+        <span>Type the same PIN again</span>
+        <input id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" minlength="6" maxlength="12">
+      </label>
+      <button class="primary" type="submit" id="go">Sign in</button>
+      <p class="form-msg" id="msg" role="alert"></p>
+    </form>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>

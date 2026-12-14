@@ -4,9 +4,10 @@ services:
     image: notetaker:latest
     container_name: notetaker
     restart: unless-stopped
-    # Only this computer can open the app (http://localhost:8080).
+    # Open the app at http://localhost:8080 on this laptop. Your phone can reach it too
+    # (on the same Wi-Fi, or anywhere via Tailscale). Everything is protected by your PIN.
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     env_file: .env
     volumes:
       # Recordings, transcripts, minutes and the speech model live here.

@@ -3,13 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2f5bea">
   <title>Notetaker</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="apple-touch-icon" href="/static/icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <span class="logo" aria-hidden="true">✎</span>
+      <img class="logo" src="/static/icon.svg" alt="">
       <div>
         <h1>Notetaker</h1>
         <p class="sub">Sends a bot to your Google Meet and Teams calls, then writes the minutes.</p>
@@ -84,20 +88,41 @@
       <h2 id="sTitle">Settings</h2>
       <button class="ghost" data-close aria-label="Close">✕</button>
     </div>
-    <form id="settingsForm">
-      <label class="field">
-        <span>Notetaker's name in meetings</span>
-        <input id="botName" type="text" maxlength="60" required>
-        <small>This is what other people see, e.g. “Nisheeth’s Notetaker”.</small>
-      </label>
-      <label class="switch-row">
-        <input id="defaultOn" type="checkbox" role="switch">
-        <span class="switch" aria-hidden="true"></span>
-        <span>New meetings: send the notetaker by default</span>
-      </label>
-      <div class="info" id="sysInfo"></div>
-      <div class="dlg-actions"><button class="primary" type="submit">Save</button></div>
-    </form>
+    <div class="set-wrap">
+      <form id="settingsForm">
+        <label class="field">
+          <span>Notetaker's name in meetings</span>
+          <input id="botName" type="text" maxlength="60" required>
+          <small>This is what other people see, e.g. “Nisheeth’s Notetaker”.</small>
+        </label>
+        <label class="switch-row">
+          <input id="defaultOn" type="checkbox" role="switch">
+          <span class="switch" aria-hidden="true"></span>
+          <span>New meetings: send the notetaker by default</span>
+        </label>
+        <div class="row"><button class="primary" type="submit">Save</button></div>
+      </form>
+
+      <section class="set-section" aria-labelledby="tgTitle">
+        <h3 id="tgTitle">Telegram</h3>
+        <div id="tgBody">Loading…</div>
+      </section>
+
+      <section class="set-section" aria-labelledby="pinTitle">
+        <h3 id="pinTitle">PIN</h3>
+        <form id="pinForm" class="row">
+          <input id="pinCurrent" type="password" inputmode="numeric" placeholder="Current PIN" aria-label="Current PIN" autocomplete="current-password" required>
+          <input id="pinNew" type="password" inputmode="numeric" placeholder="New PIN (6–12 digits)" aria-label="New PIN" autocomplete="new-password" required>
+          <button class="ghost" type="submit">Change PIN</button>
+        </form>
+        <div class="row"><button class="ghost" id="logoutBtn" type="button">Sign out of this device</button></div>
+      </section>
+
+      <section class="set-section" aria-labelledby="sysTitle">
+        <h3 id="sysTitle">System</h3>
+        <div class="info" id="sysInfo"></div>
+      </section>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

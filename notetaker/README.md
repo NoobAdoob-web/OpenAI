@@ -4,54 +4,33 @@ Notetaker is your own meeting notetaker. It sends a bot to your **Google Meet** 
 calls, records what's said, turns the speech into text, and writes **minutes**: summary, decisions,
 action items and a ready-to-send follow-up email.
 
-Everything runs **on your own laptop**. Nothing is uploaded to any outside service, and it's free.
+Everything runs **on your own laptop**. Nothing is uploaded to any outside service, it's free,
+and **nothing needs to be installed on your work laptop**.
 
 ```
-You paste a meeting link  ──►  The bot joins as "Notetaker" (the host clicks Admit)
-                               ──►  It records the call audio
-                               ──►  When the call ends: speech-to-text, then AI minutes
-                               ──►  Open the notes at http://localhost:8080
+You send a meeting link (Telegram or the Notetaker page)
+   ──►  The bot joins as "Notetaker" (the host clicks Admit)
+   ──►  It records the call and reads the live captions to see who is speaking
+   ──►  When the call ends: transcript with names, then AI minutes
+   ──►  Telegram tells you the notes are ready
 ```
 
----
+**Features**
+- Joins **Google Meet** and **Microsoft Teams** as a guest
+- **On/off switch** for every meeting, plus a default for new ones
+- **Who said what:** transcript lines like `Priya: …`, and action items with the right owners
+- Minutes: summary, decisions, action items, open questions and a follow-up email
+- **Telegram bot:** paste a link to send the notetaker, get "joined" and "notes ready" messages, and a Leave button
+- **Phone access** with a PIN, and installable on your phone's home screen
+- "Copy for Copilot" if you'd rather have Microsoft Copilot write the minutes
 
-## What you need (one-time setup, about 30–45 minutes)
+## Setting it up
 
-Your laptop needs **16 GB of memory** and about **15 GB of free space** to start with.
-Recordings are small (about 10–15 MB per hour of call).
-
-### Step 1: Install Docker Desktop
-Docker runs the notetaker's "mini computer" (the browser, recorder and speech-to-text) inside your laptop.
-
-1. Download it from <https://www.docker.com/products/docker-desktop/> and install it.
-2. Open Docker Desktop and wait until it says it's running.
-3. In Docker Desktop, open **Settings → General** and turn on **"Start Docker Desktop when you sign in"**.
-   That way, scheduled meetings work without you remembering to start anything.
-
-### Step 2: Install Ollama (the AI that writes the minutes)
-1. Download it from <https://ollama.com/download> and install it.
-2. Open it once. It then runs quietly in the background.
-
-You don't need to download an AI model yourself. Notetaker downloads one (about 4.7 GB) automatically
-after your first meeting.
-
-### Step 3: Get the Notetaker folder
-Download this project's `notetaker` folder to your laptop. For example, put it in `Documents/notetaker`.
-
-### Step 4: Start it
-- **Mac:** double-click **`Start Notetaker (Mac).command`**.
-  The first time, macOS may block it: right-click the file, choose **Open**, then **Open** again.
-- **Windows:** double-click **`Start Notetaker (Windows).bat`**.
-  If Windows shows "Windows protected your PC", click **More info → Run anyway**.
-
-The first start takes 5–10 minutes. After that, your browser opens **http://localhost:8080**.
-Bookmark it.
-
----
+👉 **Follow [SETUP-GUIDE.md](SETUP-GUIDE.md)**. It covers every click, for Mac and Windows, in about an hour.
 
 ## Using it every day
 
-1. **Paste the meeting link.** Copy the Meet or Teams link from the calendar invite.
+1. **Send the meeting link** to your Telegram bot, or paste it on the Notetaker page.
    Links copied from Outlook ("Safe Links") work too.
 2. **Choose when.** Leave **"Starts at"** empty to send the bot right now, or pick the meeting time.
    The bot joins 1 minute early.
@@ -87,6 +66,7 @@ save it, then run the Start file again:
 | `TRANSLATE_TO_ENGLISH` | `true` writes the transcript in English even when people speak Hindi. |
 | `OLLAMA_MODEL` | Which AI writes the minutes (default `qwen2.5:7b`). |
 | `MAX_PARALLEL_MEETINGS` | How many calls the bot can attend at once (default 2). |
+| `RESET_PIN` | Set to `yes` if you forget your PIN (see the setup guide). |
 
 ---
 
@@ -96,8 +76,8 @@ save it, then run the Start file again:
   stop it from sleeping during working hours.
 - **Speed:** on a typical 16 GB laptop, a 1-hour call takes roughly 10–20 minutes to transcribe,
   plus a few minutes for the minutes.
-- **Speaker names:** the transcript doesn't yet say *who* said each line. Owners in the action items
-  are only filled in when the conversation makes it clear (e.g. "Priya will send…").
+- **Speaker names** come from the meeting's live captions, which the bot turns on for itself (only the
+  bot sees them). If captions aren't available in a meeting, the transcript has no names.
 - **Telling people:** the bot is always visible as a participant and must be admitted. It's still
   good practice to say "I've got an AI notetaker on, is that OK?" at the start. Laws and company
   policies on recording differ.
@@ -121,7 +101,7 @@ save it, then run the Start file again:
 ## What's next (roadmap)
 
 1. ✅ **Phase 1:** Google Meet and Teams bot, on/off switch for each meeting, transcript and minutes, all on your laptop.
-2. **Phase 2:** speaker names (using Meet/Teams captions), auto-add meetings from your calendar,
-   save minutes to Google Drive or OneDrive, and draft the follow-up email in Gmail or Outlook.
-3. **Phase 3: team version.** Sign-in for each colleague, each person's own meetings and bot name,
-   and hosting on a shared machine or server instead of one laptop.
+2. ✅ **Phase 2:** speaker names, Telegram bot, phone access with PIN.
+3. **Next:** search across all meetings, auto-add meetings from your personal Google Calendar,
+   save minutes to Google Drive or OneDrive.
+4. **Team version:** sign-in for each colleague, with their own meetings and bot name, running on a shared machine.

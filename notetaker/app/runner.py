@@ -1,5 +1,6 @@
 """Decides when to send the bot, runs it through the meeting, then makes the transcript and minutes."""
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -8,6 +9,7 @@ from . import config, db
 from .audio import Recorder, VirtualSink
 from .bots import BOTS, JoinFailed, StoppedByUser
 from .minutes import MinutesError, write_minutes
+from .speakers import build_transcript, load_events
 from .transcribe import transcribe
 
 log = logging.getLogger("notetaker.runner")
@@ -103,9 +105,19 @@ class Runner:
             await bot.join()
 
             joined = time.monotonic()
+            recorded = True
             db.update_meeting(meeting_id, status="recording", joined_at=db.now_iso(),
                               status_detail="In the meeting and taking notes.")
-            recorded = True
+            # Live captions show who is speaking; we use them to put names in the transcript.
+            try:
+                captions_on = await bot.enable_captions()
+            except Exception:  # noqa: BLE001
+                captions_on = False
+            bot.start_caption_capture(recorder.started_epoch, folder / "captions.jsonl")
+            db.update_meeting(meeting_id, status_detail=(
+                "In the meeting and taking notes. Speakers will be named." if captions_on else
+                "In the meeting and taking notes. (Couldn't turn on captions, so speakers may not be named.)"))
+            await bot.screenshot("captions")
             ended_checks = 0
             silence_limit = config.LEAVE_AFTER_SILENCE_MINUTES * 60
             while True:
@@ -144,6 +156,8 @@ class Runner:
             else:
                 db.update_meeting(meeting_id, status="failed", status_detail="Something went wrong.", error=str(e))
         finally:
+            if bot:
+                await bot.stop_caption_capture()
             if recorder:
                 await recorder.stop()
             if bot:
@@ -182,13 +196,16 @@ class Runner:
                     return
                 db.update_meeting(meeting_id, status="transcribing", status_detail="Transcribing…")
                 try:
-                    transcript = await asyncio.to_thread(transcribe, audio_path, progress("transcribing"))
+                    segments = await asyncio.to_thread(transcribe, audio_path, progress("transcribing"))
                 except Exception as e:  # noqa: BLE001
                     log.exception("transcription failed")
                     db.update_meeting(meeting_id, status="failed", status_detail="Transcription failed.",
                                       error=str(e))
                     return
-                db.update_meeting(meeting_id, transcript=transcript)
+                events = load_events(config.MEETINGS_DIR / str(meeting_id) / "captions.jsonl")
+                transcript, names = build_transcript(segments, events)
+                db.update_meeting(meeting_id, transcript=transcript, speakers=json.dumps(names))
+                m = db.get_meeting(meeting_id)
 
             if not (transcript or "").strip():
                 db.update_meeting(meeting_id, status="done", minutes=None,
@@ -199,7 +216,8 @@ class Runner:
             start = _parse(m["joined_at"]) or _parse(m["start_at"]) or _parse(m["created_at"])
             date = start.strftime("%d %b %Y") if start else "Unknown"
             try:
-                minutes = await write_minutes(transcript, m["title"], date, progress("writing_minutes"))
+                names = json.loads(m.get("speakers") or "[]")
+                minutes = await write_minutes(transcript, m["title"], date, progress("writing_minutes"), names)
                 db.update_meeting(meeting_id, status="done", minutes=minutes, error=None,
                                   status_detail="Minutes ready.")
             except MinutesError as e:

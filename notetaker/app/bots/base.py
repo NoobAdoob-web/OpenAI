@@ -5,9 +5,11 @@ and its camera shows a plain grey picture, so it can never disturb a call. Every
 the meeting plays goes to a private virtual speaker that we record.
 """
 import asyncio
+import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -48,6 +50,8 @@ class BaseBot:
         self.browser: Browser | None = None
         self.context: BrowserContext | None = None
         self.page: Page | None = None
+        self.speakers: set[str] = set()
+        self._caption_task: asyncio.Task | None = None
 
     # ---- browser lifecycle -------------------------------------------------
     async def start(self) -> None:
@@ -140,6 +144,64 @@ class BaseBot:
         if self.should_stop():
             raise StoppedByUser()
         await asyncio.sleep(seconds)
+
+    # ---- live captions → who was speaking when --------------------------------
+    # Each platform supplies CAPTION_JS: a function returning [{speaker, text}, ...] for the
+    # caption lines currently on screen (or null if captions aren't showing).
+    CAPTION_JS = "() => null"
+
+    async def enable_captions(self) -> bool:
+        """Turns on the meeting's live captions. Returns True if they are showing."""
+        return False
+
+    async def read_captions(self) -> list[dict] | None:
+        try:
+            return await self.page.evaluate(self.CAPTION_JS)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def start_caption_capture(self, t0_epoch: float, out_path: Path) -> None:
+        """Every second, notes which names are producing captions (saved to captions.jsonl)."""
+        self._caption_task = asyncio.create_task(self._caption_loop(t0_epoch, out_path))
+
+    async def stop_caption_capture(self) -> None:
+        if self._caption_task:
+            self._caption_task.cancel()
+            try:
+                await self._caption_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+
+    async def _caption_loop(self, t0_epoch: float, out_path: Path) -> None:
+        seen: dict[tuple[str, str], str] = {}  # (speaker, start of caption block) -> latest text
+        missing_since = time.monotonic()
+        with open(out_path, "a", encoding="utf-8") as f:
+            while True:
+                items = await self.read_captions()
+                if items:
+                    missing_since = time.monotonic()
+                    now = round(time.time() - t0_epoch, 2)
+                    for it in items[-8:]:
+                        speaker = (it.get("speaker") or "").strip()[:80]
+                        text = (it.get("text") or "").strip()
+                        if not speaker or not text:
+                            continue
+                        key = (speaker, text[:25])
+                        if seen.get(key) != text:
+                            seen[key] = text
+                            self.speakers.add(speaker)
+                            f.write(json.dumps({"t": now, "speaker": speaker, "text": text[-300:]}) + "\n")
+                            f.flush()
+                    if len(seen) > 500:
+                        seen = dict(list(seen.items())[-200:])
+                elif time.monotonic() - missing_since > 60:
+                    # Captions disappeared (someone may have turned them off for the bot): try again.
+                    missing_since = time.monotonic()
+                    try:
+                        await self.enable_captions()
+                    except Exception:  # noqa: BLE001
+                        pass
+                await asyncio.sleep(1)
 
     # ---- what each platform implements -------------------------------------
     async def join(self) -> None:

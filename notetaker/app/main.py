@@ -6,33 +6,187 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db
+from . import auth, config, db, telegram
 from .bots import clean_link, detect_platform
 from .minutes import COPILOT_PROMPT, ollama_status
 from .runner import runner
+from .telegram import telegram_bot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # don't log every Telegram check
 STATIC = Path(__file__).parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init()
-    task = asyncio.create_task(runner.loop())
+    tasks = [asyncio.create_task(runner.loop()),
+             asyncio.create_task(telegram_bot.poll_loop()),
+             asyncio.create_task(telegram_bot.notify_loop())]
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="Notetaker", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+# Pages and files anyone may open (everything else needs the PIN).
+PUBLIC_PATHS = {"/login", "/manifest.webmanifest", "/api/auth/state", "/api/auth/login", "/api/auth/setup",
+                "/static/style.css", "/static/login.js", "/static/icon.png", "/static/icon.svg"}
+
+
+@app.middleware("http")
+async def require_pin(request: Request, call_next):
+    path = request.url.path
+    if path in PUBLIC_PATHS or auth.session_valid(request.cookies.get(auth.SESSION_COOKIE)):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Please sign in with your PIN."}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+def _signed_in(device: str) -> JSONResponse:
+    res = JSONResponse({"ok": True})
+    res.set_cookie(auth.SESSION_COOKIE, auth.new_session(device), max_age=auth.SESSION_DAYS * 86400,
+                   httponly=True, samesite="lax")
+    return res
+
+
+class PinIn(BaseModel):
+    pin: str
+
+
+class ChangePinIn(BaseModel):
+    current: str
+    new: str
+
+
+@app.get("/login")
+async def login_page():
+    return FileResponse(STATIC / "login.html")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse({
+        "name": "Notetaker", "short_name": "Notetaker", "start_url": "/", "display": "standalone",
+        "background_color": "#f6f7f9", "theme_color": "#2f5bea",
+        "icons": [{"src": "/static/icon.png", "sizes": "512x512", "type": "image/png"}],
+    }, media_type="application/manifest+json")
+
+
+@app.get("/api/auth/state")
+async def auth_state():
+    return {"pin_set": auth.pin_is_set()}
+
+
+@app.post("/api/auth/setup")
+async def auth_setup(body: PinIn, request: Request):
+    if auth.pin_is_set():
+        raise HTTPException(409, "A PIN already exists. Sign in instead.")
+    if not auth.valid_pin_format(body.pin):
+        raise HTTPException(400, "Use 6 to 12 digits.")
+    auth.set_pin(body.pin)
+    return _signed_in(request.headers.get("user-agent", ""))
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: PinIn, request: Request):
+    if wait := auth.locked_for():
+        raise HTTPException(429, f"Too many wrong PINs. Try again in {-(-wait // 60)} minutes.")
+    if not auth.check_pin(body.pin):
+        raise HTTPException(401, "That PIN isn't right.")
+    return _signed_in(request.headers.get("user-agent", ""))
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(request: Request):
+    auth.end_session(request.cookies.get(auth.SESSION_COOKIE))
+    res = JSONResponse({"ok": True})
+    res.delete_cookie(auth.SESSION_COOKIE)
+    return res
+
+
+@app.post("/api/auth/change-pin")
+async def change_pin(body: ChangePinIn, request: Request):
+    if not auth.check_pin(body.current):
+        raise HTTPException(401, "Your current PIN isn't right.")
+    if not auth.valid_pin_format(body.new):
+        raise HTTPException(400, "Use 6 to 12 digits.")
+    auth.set_pin(body.new)
+    return _signed_in(request.headers.get("user-agent", ""))
+
+
+# ---- Telegram ---------------------------------------------------------------
+class TelegramIn(BaseModel):
+    token: str | None = None
+    send_minutes: bool | None = None
+
+
+def _telegram_info() -> dict:
+    s = db.get_settings()
+    return {
+        "configured": bool(s.get("telegram_token")),
+        "bot_username": s.get("telegram_bot_username", ""),
+        "state": telegram_bot.state,
+        "error": telegram_bot.last_error,
+        "pair_code": s.get("telegram_pair_code", ""),
+        "chats": [{"id": c["id"], "name": c.get("name", "")} for c in telegram.chats()],
+        "send_minutes": s.get("telegram_send_minutes") == "1",
+    }
+
+
+@app.get("/api/telegram")
+async def telegram_info():
+    return _telegram_info()
+
+
+@app.put("/api/telegram")
+async def telegram_save(body: TelegramIn):
+    if body.token is not None:
+        token = body.token.strip()
+        try:
+            me = await telegram.check_token(token)
+        except telegram.TelegramError as e:
+            raise HTTPException(400, str(e))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(502, "Couldn't reach Telegram. Check this computer's internet connection.")
+        db.set_setting("telegram_token", token)
+        db.set_setting("telegram_bot_username", me.get("username", ""))
+        db.set_setting("telegram_offset", "")
+        telegram.new_pair_code()
+    if body.send_minutes is not None:
+        db.set_setting("telegram_send_minutes", "1" if body.send_minutes else "0")
+    return _telegram_info()
+
+
+@app.post("/api/telegram/new-code")
+async def telegram_new_code():
+    telegram.new_pair_code()
+    return _telegram_info()
+
+
+@app.delete("/api/telegram/chats/{chat_id}")
+async def telegram_remove_chat(chat_id: int):
+    telegram.save_chats([c for c in telegram.chats() if c["id"] != chat_id])
+    return _telegram_info()
+
+
+@app.delete("/api/telegram")
+async def telegram_disconnect():
+    for key in ("telegram_token", "telegram_bot_username", "telegram_pair_code", "telegram_offset"):
+        db.set_setting(key, "")
+    telegram.save_chats([])
+    return _telegram_info()
+
 LIST_FIELDS = ("id, title, url, platform, start_at, notetaker_on, status, status_detail, created_at, "
-               "joined_at, ended_at, duration_sec, error, "
+               "joined_at, ended_at, duration_sec, error, speakers, source, "
                "(transcript IS NOT NULL AND transcript != '') AS has_transcript, "
                "(minutes IS NOT NULL AND minutes != '') AS has_minutes")
 
@@ -123,8 +277,8 @@ async def add_meeting(body: MeetingIn):
     on = body.notetaker_on if body.notetaker_on is not None else db.get_settings().get("default_on") == "1"
     title = (body.title or "").strip() or ("Google Meet call" if platform == "meet" else "Teams call")
     meeting_id = db.execute(
-        "INSERT INTO meetings(title, url, platform, start_at, notetaker_on, status, created_at) "
-        "VALUES (?, ?, ?, ?, ?, 'scheduled', ?)",
+        "INSERT INTO meetings(title, url, platform, start_at, notetaker_on, status, created_at, source) "
+        "VALUES (?, ?, ?, ?, ?, 'scheduled', ?, 'web')",
         (title[:200], url, platform, _normalise_time(body.start_at), int(on), db.now_iso()),
     )
     runner.wake()

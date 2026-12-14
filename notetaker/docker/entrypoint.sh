@@ -6,10 +6,8 @@ mkdir -p /data/meetings /data/models
 rm -f /tmp/.X99-lock
 Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
 
-# PulseAudio: one always-present default sink; each bot gets its own sink at join time.
-pulseaudio --daemonize=yes --exit-idle-time=-1 --disallow-exit=yes --log-target=stderr >/tmp/pulse.log 2>&1 || true
-for i in $(seq 1 20); do pactl info >/dev/null 2>&1 && break; sleep 0.5; done
-pactl load-module module-null-sink sink_name=nt_default sink_properties=device.description=nt_default >/dev/null 2>&1 || true
-pactl set-default-sink nt_default >/dev/null 2>&1 || true
+# PulseAudio (virtual sound card). Clear leftovers from a previous run first, otherwise it
+# refuses to start after the container restarts (e.g. after the laptop reboots).
+/usr/local/bin/start-audio.sh || echo "Warning: the virtual sound card did not start; it will be retried at meeting time."
 
 exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --log-level warning
